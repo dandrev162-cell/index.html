@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DIGITAL FISH MARKET MANAGEMENT SYSTEM (Direct QR + Cloud Sync)</title>
+<title>DIGITAL FISH MARKET MANAGEMENT SYSTEM (Employee QR + Cloud Sync)</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -44,10 +44,6 @@
     border-radius: 8px;
     padding: 16px;
     margin-bottom: 16px;
-  }
-  .login-card {
-    max-width: 420px;
-    margin: 60px auto;
   }
   .row {
     display: flex;
@@ -151,7 +147,6 @@
     margin-bottom: 10px;
   }
   .muted { color: #94a3b8; font-size: 13px; }
-  .error-text { color: #fca5a5; font-size: 13px; margin-top: 8px; }
   .badge {
     display: inline-block;
     padding: 2px 7px;
@@ -220,37 +215,16 @@
 </head>
 <body>
 
-<!-- LOGIN SCREEN -->
-<div id="loginView" class="card login-card">
-  <h2 style="margin-bottom:14px;">🔐 Fish Port Login</h2>
-  <form onsubmit="handleLogin(event)">
-    <div class="row" style="margin-bottom:10px;">
-      <select id="loginRole" onchange="toggleEmployeeLoginSelect()">
-        <option value="employee">Employee (Encode Data Only)</option>
-        <option value="owner">Owner (Full Access + Spreadsheet Report)</option>
-      </select>
-    </div>
-    <div id="employeeLoginRow" class="row" style="margin-bottom:10px;">
-      <select id="loginEmployeeSelect" aria-label="Select Employee Account"></select>
-    </div>
-    <div class="row" style="margin-bottom:10px;">
-      <input id="loginPin" type="password" placeholder="Enter PIN" required autocomplete="current-password">
-      <button type="submit">Log In</button>
-    </div>
-  </form>
-  <div id="loginError" class="error-text"></div>
-</div>
-
 <!-- QR MODAL -->
 <div id="qrModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeQrModal()">
   <div class="modal-card">
-    <h2 style="margin-bottom:8px;">📱 Direct-Entry Ledger QR</h2>
-    <p class="muted" style="margin:0 0 10px;">Scanning this QR code opens the ledger directly without asking for a PIN.</p>
+    <h2 style="margin-bottom:8px;">📱 Employee Auto-Sync QR</h2>
+    <p class="muted" style="margin:0 0 10px;">Scanning this QR code opens the app on the employee's phone and syncs automatically.</p>
     <div class="row" style="margin-bottom:8px;">
       <input id="qrUrlInput" type="text" placeholder="https://dandrev162-cell.github.io/index.html/" oninput="updateQrPreview()">
       <select id="qrDirectRole" onchange="toggleQrEmployeeSelect();updateQrPreview();" style="max-width:145px;">
-        <option value="employee">Direct: Employee</option>
-        <option value="owner">Direct: Owner</option>
+        <option value="employee" selected>Link: Employee</option>
+        <option value="owner">Link: Full Access</option>
       </select>
     </div>
     <div id="qrEmployeeRow" class="row" style="margin-bottom:8px;">
@@ -261,7 +235,7 @@
       <button type="button" class="btn-secondary" onclick="copyQrUrl()">Copy Direct Link</button>
     </div>
     <div class="qr-box">
-      <img id="qrImage" alt="Direct Ledger QR Code">
+      <img id="qrImage" alt="Employee Auto-Sync QR Code">
     </div>
     <div id="qrWarning" class="muted" style="margin-bottom:12px;"></div>
     <div class="row" style="justify-content:center;">
@@ -271,16 +245,16 @@
 </div>
 
 <!-- MAIN APP -->
-<div id="appView" class="hidden">
+<div id="appView">
   <div class="topbar">
     <h1>🐟 Digital Fish Market Management System</h1>
     <div class="row">
-      <span id="syncStatusBadge" class="pill pill-sync-warn">Local Only</span>
+      <span id="syncStatusBadge" class="pill pill-sync-warn">Connecting...</span>
       <button type="button" id="liveMonitorBtn" class="btn-secondary" onclick="toggleLiveMonitor()">📡 Live: ON</button>
       <button type="button" class="btn-secondary" onclick="manualSync()">🔄 Sync Now</button>
-      <button type="button" onclick="openQrModal()">📱 Direct QR</button>
+      <button type="button" onclick="openQrModal()">📱 Share Link / QR</button>
       <span id="activeRoleBadge" class="pill"></span>
-      <button type="button" class="btn-warn" onclick="logout()">Log Out</button>
+      <button type="button" class="btn-warn" onclick="switchViewRole()">Switch View</button>
     </div>
   </div>
 
@@ -433,11 +407,11 @@
     </div>
   </div>
 
-  <!-- 7. OWNER-ONLY SPREADSHEET REPORT & SECURITY SETTINGS -->
-  <div id="ownerOnlyPanel" class="hidden">
+  <!-- 7. SPREADSHEET REPORT & SALESMAN LABELS -->
+  <div id="ownerOnlyPanel">
     <div class="card" style="overflow-x:auto;">
       <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-        <h2 style="margin:0;">7. Owner Live Spreadsheet Report <span class="muted">(Owner Only)</span></h2>
+        <h2 style="margin:0;">7. Live Spreadsheet Report</h2>
         <div class="row" style="margin:0;">
           <select id="reportSalesmanFilter" onchange="renderSpreadsheetReport()" style="max-width:190px;">
             <option value="all">All Salesmen</option>
@@ -472,22 +446,13 @@
     </div>
 
     <div class="card">
-      <h2>8. Owner Security, Multi-Employee PINs & Settings <span class="muted">(Owner Only)</span></h2>
-
-      <h3>Owner PIN</h3>
-      <div class="row">
-        <input id="newOwnerPinInput" type="password" placeholder="New Owner PIN (min 4 chars)">
-        <button type="button" onclick="updateOwnerPin()">Save Owner PIN</button>
-      </div>
-
-      <h3>Add or Update Employee / Salesman PIN</h3>
+      <h2>8. Salesman / Employee Link Labels</h2>
       <div class="row" style="margin-bottom:10px;">
         <select id="manageEmployeeSelect" onchange="fillEmployeeEditFields()" style="max-width:220px;">
           <option value="">+ New Employee / Salesman</option>
         </select>
         <input id="empNameInput" type="text" placeholder="Salesman / Employee name (e.g. Carlo)">
-        <input id="empPinInput" type="password" placeholder="Employee PIN (min 4 chars)">
-        <button type="button" onclick="saveEmployeeAccount()">Save Employee PIN</button>
+        <button type="button" onclick="saveEmployeeAccount()">Save Salesman</button>
       </div>
 
       <div style="overflow-x:auto;">
@@ -496,7 +461,6 @@
             <tr>
               <th>Employee ID</th>
               <th>Name / Label</th>
-              <th>PIN Status</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -514,9 +478,9 @@ const JSONBIN_BIN_ID = "6b11864675de94618d40a9e4";
 const JSONBIN_API_KEY = "$2a$10$9e0k5EszoTs0.RY0wgw2deTLEPN.fQBs4S97LiHkXZGkoyAilbtsm";
 const JSONBIN_BASE_URL = `https://api.jsonbin.io/v3/b/${JSONBIN_BIN_ID}`;
 
-const STORAGE_KEY = "fishPortBroker_v15";
-const SESSION_KEY = "fishPortBroker_session_v15";
-const QR_URL_KEY = "fishPortBroker_qrUrl_v15";
+const STORAGE_KEY = "fishPortBroker_v16";
+const SESSION_KEY = "fishPortBroker_session_v16";
+const QR_URL_KEY = "fishPortBroker_qrUrl_v16";
 const EMPTY_RECEIPT_MSG = `<span style="color:#64748b;">Select a sale or receipt below to view receipt.</span>`;
 const LIVE_POLL_MS = 10000;
 
@@ -529,14 +493,10 @@ let state = {
   nextSellerSeq: 1,
   nextReceiptSeq: 1,
   nextEmployeeSeq: 1,
-  lastUpdated: 0,
-  auth: {
-    ownerHash: null,
-    employeeHash: null
-  }
+  lastUpdated: 0
 };
 
-let currentRole = null;
+let currentRole = "owner";
 let currentEmployeeId = null;
 let selectedReceiptNo = null;
 let syncTimer = null;
@@ -561,7 +521,7 @@ function escJs(str) {
 }
 
 try {
-  const raw = localStorage.getItem(STORAGE_KEY);
+  const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("fishPortBroker_v15");
   if (raw) {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
@@ -571,8 +531,7 @@ try {
         sellers: Array.isArray(parsed.sellers) ? parsed.sellers : [],
         catches: Array.isArray(parsed.catches) ? parsed.catches : [],
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-        employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-        auth: { ...state.auth, ...(parsed.auth || {}) }
+        employees: Array.isArray(parsed.employees) ? parsed.employees : []
       };
     }
   }
@@ -580,24 +539,20 @@ try {
   if (savedSession) {
     try {
       const sessObj = JSON.parse(savedSession);
-      currentRole = sessObj.role || null;
+      currentRole = sessObj.role || "owner";
       currentEmployeeId = sessObj.employeeId || null;
     } catch (_) {
-      currentRole = savedSession;
+      currentRole = savedSession || "owner";
     }
   }
 } catch (e) {}
 
 function persistSession() {
   try {
-    if (!currentRole) {
-      sessionStorage.removeItem(SESSION_KEY);
-    } else {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-        role: currentRole,
-        employeeId: currentEmployeeId
-      }));
-    }
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+      role: currentRole || "owner",
+      employeeId: currentEmployeeId
+    }));
   } catch (e) {}
 }
 
@@ -610,16 +565,12 @@ function getEmployeeDisplayLabel(emp) {
   return emp.name ? `${emp.name} (${emp.code})` : emp.code;
 }
 
-function checkQuickQrLogin() {
+function applyUrlRoleParams() {
   try {
     const params = new URLSearchParams(window.location.search);
     const quick = (params.get("quick") || "").toLowerCase();
     const empParam = (params.get("emp") || "").trim();
-    if (quick === "owner") {
-      currentRole = "owner";
-      currentEmployeeId = null;
-      persistSession();
-    } else if (quick === "employee") {
+    if (quick === "employee") {
       currentRole = "employee";
       if (empParam) {
         const matched = state.employees.find(
@@ -629,9 +580,29 @@ function checkQuickQrLogin() {
       } else {
         currentEmployeeId = null;
       }
-      persistSession();
+    } else if (quick === "owner") {
+      currentRole = "owner";
+      currentEmployeeId = null;
+    } else if (!currentRole) {
+      currentRole = "owner";
+      currentEmployeeId = null;
     }
-  } catch (e) {}
+    persistSession();
+  } catch (e) {
+    currentRole = "owner";
+  }
+}
+
+function switchViewRole() {
+  if (currentRole === "owner") {
+    currentRole = "employee";
+  } else {
+    currentRole = "owner";
+    currentEmployeeId = null;
+  }
+  persistSession();
+  applyAuthView();
+  render(false);
 }
 
 const hasCloudUrl = () => Boolean(
@@ -667,7 +638,7 @@ function updateLiveMonitorButton() {
 function startLiveMonitor() {
   stopLiveMonitor();
   updateLiveMonitorButton();
-  if (!liveMonitorEnabled || !currentRole || !hasCloudUrl()) return;
+  if (!liveMonitorEnabled || !hasCloudUrl()) return;
   livePollTimer = setInterval(() => {
     if (document.visibilityState === "visible" && !isSyncing) {
       loadFromCloud({ silent: true });
@@ -687,7 +658,7 @@ function toggleLiveMonitor() {
   updateLiveMonitorButton();
   if (liveMonitorEnabled) {
     startLiveMonitor();
-    if (currentRole) loadFromCloud({ silent: false });
+    loadFromCloud({ silent: false });
   } else {
     stopLiveMonitor();
   }
@@ -698,21 +669,25 @@ function buildDirectQrLink(baseUrl, role, employeeId = "") {
   if (!clean) return "";
   try {
     const u = new URL(clean);
-    const roleVal = role === "owner" ? "owner" : "employee";
-    u.searchParams.set("quick", roleVal);
-    if (roleVal === "employee" && employeeId) {
-      const emp = getEmployeeById(employeeId);
-      u.searchParams.set("emp", emp ? emp.code : employeeId);
+    if (role === "employee") {
+      u.searchParams.set("quick", "employee");
+      if (employeeId) {
+        const emp = getEmployeeById(employeeId);
+        u.searchParams.set("emp", emp ? emp.code : employeeId);
+      } else {
+        u.searchParams.delete("emp");
+      }
     } else {
+      u.searchParams.delete("quick");
       u.searchParams.delete("emp");
     }
     return u.toString();
   } catch (e) {
+    if (role !== "employee") return clean;
     const sep = clean.includes("?") ? "&" : "?";
-    const roleVal = role === "owner" ? "owner" : "employee";
-    const emp = roleVal === "employee" ? getEmployeeById(employeeId) : null;
+    const emp = getEmployeeById(employeeId);
     const empPart = emp ? `&emp=${encodeURIComponent(emp.code)}` : "";
-    return `${clean}${sep}quick=${encodeURIComponent(roleVal)}${empPart}`;
+    return `${clean}${sep}quick=employee${empPart}`;
   }
 }
 
@@ -732,6 +707,8 @@ function toggleQrEmployeeSelect() {
 
 function openQrModal() {
   const input = document.getElementById("qrUrlInput");
+  const roleSel = document.getElementById("qrDirectRole");
+  roleSel.value = "employee";
   let savedUrl = "";
   try { savedUrl = localStorage.getItem(QR_URL_KEY) || ""; } catch (e) {}
   if (!savedUrl && /^https?:\/\//i.test(window.location.href)) {
@@ -777,7 +754,7 @@ function updateQrPreview() {
 
   if (!rawUrl) {
     img.removeAttribute("src");
-    warn.textContent = "Enter your hosted https:// ledger link to generate a direct-entry QR code.";
+    warn.textContent = "Enter your hosted https:// ledger link to generate a shareable link and QR code.";
     return;
   }
 
@@ -785,7 +762,7 @@ function updateQrPreview() {
   img.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(directUrl)}`;
 
   if (/^file:\/\//i.test(directUrl)) {
-    warn.textContent = "Note: file:// links only open on this computer. Host the HTML file online to scan from a phone.";
+    warn.textContent = "Note: file:// links only open on this computer. Host the HTML file online to open from any device.";
   } else {
     warn.textContent = `Direct link: ${directUrl}`;
   }
@@ -874,11 +851,9 @@ async function loadFromCloud({ silent = false } = {}) {
           sellers: Array.isArray(remote.sellers) ? remote.sellers : state.sellers,
           catches: Array.isArray(remote.catches) ? remote.catches : state.catches,
           transactions: remote.transactions,
-          employees: Array.isArray(remote.employees) ? remote.employees : state.employees,
-          auth: { ...state.auth, ...(remote.auth || {}) }
+          employees: Array.isArray(remote.employees) ? remote.employees : state.employees
         };
         saveLocalOnly();
-        populateLoginEmployees();
         render(false);
         syncCatchDefaults();
       }
@@ -927,149 +902,29 @@ function toLocalDateKey(dateValue) {
   return `${year}-${month}-${day}`;
 }
 
-async function sha256(text) {
-  const data = new TextEncoder().encode(text);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map(b => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function ensureDefaultPins() {
-  let changed = false;
-  if (!state.auth.ownerHash) {
-    state.auth.ownerHash = await sha256("1234");
-    changed = true;
-  }
-  if (!state.auth.employeeHash) {
-    state.auth.employeeHash = await sha256("0000");
-    changed = true;
-  }
+function ensureDefaultEmployees() {
   if (!Array.isArray(state.employees) || state.employees.length === 0) {
-    const defaultEmpHash = state.auth.employeeHash;
     state.employees = [
       {
         id: "emp_" + (state.nextId++),
         code: "EMP-" + String(state.nextEmployeeSeq++).padStart(3, "0"),
-        name: "Salesman 1",
-        pinHash: defaultEmpHash
+        name: "Salesman 1"
       }
     ];
-    changed = true;
+    saveLocalOnly();
   }
-  if (changed) saveLocalOnly();
-}
-
-function toggleEmployeeLoginSelect() {
-  const role = document.getElementById("loginRole").value;
-  document.getElementById("employeeLoginRow").classList.toggle("hidden", role !== "employee");
-}
-
-function populateLoginEmployees() {
-  const sel = document.getElementById("loginEmployeeSelect");
-  if (!sel) return;
-  const prev = sel.value;
-  sel.innerHTML = `<option value="">Any Employee PIN (Auto-Match)</option>` +
-    state.employees.map(emp => `<option value="${escHtml(emp.id)}">${escHtml(getEmployeeDisplayLabel(emp))}</option>`).join("");
-  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
-}
-
-async function handleLogin(event) {
-  event.preventDefault();
-  await ensureDefaultPins();
-  const role = document.getElementById("loginRole").value;
-  const pin = document.getElementById("loginPin").value;
-  const errEl = document.getElementById("loginError");
-  errEl.textContent = "";
-
-  const enteredHash = await sha256(pin);
-
-  if (role === "owner") {
-    if (enteredHash !== state.auth.ownerHash) {
-      errEl.textContent = "Invalid PIN for Owner.";
-      return;
-    }
-    currentRole = "owner";
-    currentEmployeeId = null;
-  } else {
-    const selectedEmpId = document.getElementById("loginEmployeeSelect").value;
-    if (selectedEmpId) {
-      const emp = getEmployeeById(selectedEmpId);
-      const validEmp = emp && emp.pinHash && enteredHash === emp.pinHash;
-      const validLegacy = !emp?.pinHash && state.auth.employeeHash && enteredHash === state.auth.employeeHash;
-      if (!validEmp && !validLegacy) {
-        errEl.textContent = "Invalid PIN for selected employee.";
-        return;
-      }
-      currentEmployeeId = emp.id;
-    } else {
-      const matchedEmp = state.employees.find(emp => emp.pinHash && enteredHash === emp.pinHash);
-      const matchedLegacy = state.auth.employeeHash && enteredHash === state.auth.employeeHash;
-      if (!matchedEmp && !matchedLegacy) {
-        errEl.textContent = "Invalid Employee PIN.";
-        return;
-      }
-      currentEmployeeId = matchedEmp ? matchedEmp.id : null;
-    }
-    currentRole = "employee";
-  }
-
-  persistSession();
-  document.getElementById("loginPin").value = "";
-  applyAuthView();
-  render(false);
-  syncCatchDefaults();
-  await loadFromCloud({ silent: false });
-  startLiveMonitor();
-}
-
-function logout() {
-  stopLiveMonitor();
-  currentRole = null;
-  currentEmployeeId = null;
-  persistSession();
-  try {
-    const u = new URL(window.location.href);
-    if (u.searchParams.has("quick") || u.searchParams.has("emp")) {
-      u.searchParams.delete("quick");
-      u.searchParams.delete("emp");
-      window.history.replaceState({}, "", u.toString());
-    }
-  } catch (e) {}
-  applyAuthView();
-}
-
-async function updateOwnerPin() {
-  if (!isOwner()) return alert("Only the Owner can update PINs.");
-  const ownerPin = document.getElementById("newOwnerPinInput").value.trim();
-  const statusEl = document.getElementById("pinStatusMsg");
-
-  if (!ownerPin) {
-    return alert("Enter a new Owner PIN.");
-  }
-  if (ownerPin.length < 4) {
-    return alert("Owner PIN must be at least 4 characters.");
-  }
-
-  state.auth.ownerHash = await sha256(ownerPin);
-  document.getElementById("newOwnerPinInput").value = "";
-  save(true);
-  statusEl.textContent = "Owner PIN updated and synced.";
 }
 
 function fillEmployeeEditFields() {
   const empId = document.getElementById("manageEmployeeSelect").value;
   const nameInput = document.getElementById("empNameInput");
-  const pinInput = document.getElementById("empPinInput");
   if (!empId) {
     nameInput.value = "";
-    pinInput.value = "";
     return;
   }
   const emp = getEmployeeById(empId);
   if (emp) {
     nameInput.value = emp.name || "";
-    pinInput.value = "";
   }
 }
 
@@ -1077,14 +932,13 @@ function prepareEditEmployee(empId) {
   const sel = document.getElementById("manageEmployeeSelect");
   sel.value = empId;
   fillEmployeeEditFields();
-  document.getElementById("empPinInput").focus();
+  document.getElementById("empNameInput").focus();
 }
 
-async function saveEmployeeAccount() {
-  if (!isOwner()) return alert("Only the Owner can manage employee PINs.");
+function saveEmployeeAccount() {
+  if (!isOwner()) return alert("Switch to Full Access view to edit salesman labels.");
   const selectedId = document.getElementById("manageEmployeeSelect").value;
   const name = val("empNameInput");
-  const rawPin = document.getElementById("empPinInput").value.trim();
   const statusEl = document.getElementById("pinStatusMsg");
 
   if (!name) return alert("Enter a salesman / employee name or label.");
@@ -1092,37 +946,22 @@ async function saveEmployeeAccount() {
   if (selectedId) {
     const emp = getEmployeeById(selectedId);
     if (!emp) return alert("Employee account not found.");
-    if (rawPin && rawPin.length < 4) {
-      return alert("Employee PIN must be at least 4 characters.");
-    }
     emp.name = name;
-    if (rawPin) {
-      emp.pinHash = await sha256(rawPin);
-    }
-    document.getElementById("empPinInput").value = "";
-    populateLoginEmployees();
     populateQrEmployeeSelect();
     renderEmployeeAccountsTable();
     save(true);
-    statusEl.textContent = `Updated ${getEmployeeDisplayLabel(emp)}${rawPin ? " (PIN changed)" : ""}.`;
+    statusEl.textContent = `Updated ${getEmployeeDisplayLabel(emp)} and synced.`;
     return;
-  }
-
-  if (!rawPin || rawPin.length < 4) {
-    return alert("Enter a new Employee PIN (at least 4 characters).");
   }
 
   const newEmp = {
     id: "emp_" + (state.nextId++),
     code: "EMP-" + String(state.nextEmployeeSeq++).padStart(3, "0"),
-    name,
-    pinHash: await sha256(rawPin)
+    name
   };
   state.employees.push(newEmp);
   document.getElementById("manageEmployeeSelect").value = "";
   document.getElementById("empNameInput").value = "";
-  document.getElementById("empPinInput").value = "";
-  populateLoginEmployees();
   populateQrEmployeeSelect();
   renderEmployeeAccountsTable();
   save(true);
@@ -1130,9 +969,9 @@ async function saveEmployeeAccount() {
 }
 
 function deleteEmployeeAccount(empId) {
-  if (!isOwner()) return alert("Only the Owner can remove employee accounts.");
+  if (!isOwner()) return alert("Switch to Full Access view to remove salesman labels.");
   if (state.employees.length <= 1) {
-    return alert("Keep at least one employee account in the list.");
+    return alert("Keep at least one employee entry in the list.");
   }
   const emp = getEmployeeById(empId);
   if (!emp) return;
@@ -1143,7 +982,6 @@ function deleteEmployeeAccount(empId) {
     document.getElementById("manageEmployeeSelect").value = "";
     fillEmployeeEditFields();
   }
-  populateLoginEmployees();
   populateQrEmployeeSelect();
   renderEmployeeAccountsTable();
   save(true);
@@ -1160,7 +998,7 @@ function renderEmployeeAccountsTable() {
   if (prevSel && [...sel.options].some(o => o.value === prevSel)) sel.value = prevSel;
 
   if (!state.employees.length) {
-    tbody.innerHTML = `<tr><td colspan="4" class="muted">No employee accounts configured.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="3" class="muted">No salesman labels configured.</td></tr>`;
     return;
   }
 
@@ -1168,9 +1006,8 @@ function renderEmployeeAccountsTable() {
     <tr>
       <td><b>${escHtml(emp.code)}</b></td>
       <td><b>${escHtml(emp.name || "-")}</b></td>
-      <td>${emp.pinHash ? "PIN Set ✓" : "Default PIN"}</td>
       <td>
-        <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="prepareEditEmployee('${escJs(emp.id)}')">Edit / Reset PIN</button>
+        <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="prepareEditEmployee('${escJs(emp.id)}')">Edit Name</button>
         ${state.employees.length > 1 ? `<button type="button" class="btn-del" onclick="deleteEmployeeAccount('${escJs(emp.id)}')">×</button>` : ""}
       </td>
     </tr>
@@ -1178,30 +1015,18 @@ function renderEmployeeAccountsTable() {
 }
 
 function applyAuthView() {
-  const loginView = document.getElementById("loginView");
-  const appView = document.getElementById("appView");
   const ownerPanel = document.getElementById("ownerOnlyPanel");
   const badge = document.getElementById("activeRoleBadge");
   const eraseSellerBtn = document.getElementById("eraseSellerBtn");
   const eraseReceiptBtn = document.getElementById("eraseReceiptBtn");
 
-  if (!currentRole) {
-    loginView.classList.remove("hidden");
-    appView.classList.add("hidden");
-    toggleEmployeeLoginSelect();
-    return;
-  }
-
-  loginView.classList.add("hidden");
-  appView.classList.remove("hidden");
-
   if (isOwner()) {
-    badge.textContent = "Logged in: OWNER";
+    badge.textContent = "Mode: Full Access (Owner)";
   } else {
     const activeEmp = currentEmployeeId ? getEmployeeById(currentEmployeeId) : null;
     badge.textContent = activeEmp
-      ? `Logged in: ${getEmployeeDisplayLabel(activeEmp)}`
-      : "Logged in: EMPLOYEE (Encode Only)";
+      ? `Mode: ${getEmployeeDisplayLabel(activeEmp)}`
+      : "Mode: Employee (Encode Only)";
   }
 
   ownerPanel.classList.toggle("hidden", !isOwner());
@@ -1269,7 +1094,7 @@ function editSeller(id, field, rawText) {
 }
 
 function deleteSellerFromDB(id) {
-  if (!isOwner()) return alert("Only the Owner can delete sellers.");
+  if (!isOwner()) return alert("Switch to Full Access view to delete sellers.");
   const seller = state.sellers.find(s => s.id === id);
   if (!seller) return;
   const inUse =
@@ -1285,7 +1110,7 @@ function deleteSellerFromDB(id) {
 }
 
 function eraseSellerDB() {
-  if (!isOwner()) return alert("Only the Owner can erase the Seller Database.");
+  if (!isOwner()) return alert("Switch to Full Access view to erase the Seller Database.");
   if (!state.sellers.length) return;
   if (!confirm("Erase all entries in Seller Database?")) return;
   state.sellers = [];
@@ -1294,7 +1119,7 @@ function eraseSellerDB() {
 }
 
 function eraseReceiptDB() {
-  if (!isOwner()) return alert("Only the Owner can erase the Receipt Database.");
+  if (!isOwner()) return alert("Switch to Full Access view to erase the Receipt Database.");
   if (!state.transactions.length) return;
   if (!confirm("Erase all saved receipts and ledger transactions?")) return;
   state.transactions = [];
@@ -1519,7 +1344,7 @@ function removeFromLedger(id) {
 }
 
 function deleteReceiptFromDB(receiptNo) {
-  if (!isOwner()) return alert("Only the Owner can delete receipts.");
+  if (!isOwner()) return alert("Switch to Full Access view to delete receipts.");
   if (!confirm(`Permanently delete ${receiptNo} from Receipt Database?`)) return;
   state.transactions = state.transactions.filter(t => t.receiptNo !== receiptNo);
   if (selectedReceiptNo === receiptNo) {
@@ -1616,7 +1441,7 @@ function clearReportFilters() {
 }
 
 function exportSpreadsheetCSV() {
-  if (!isOwner()) return alert("Only the Owner can export the spreadsheet report.");
+  if (!isOwner()) return alert("Switch to Full Access view to export the spreadsheet report.");
   const rowsToExport = getFilteredReportTransactions();
   const dateFilter = document.getElementById("reportDateInput")?.value || "all-dates";
   const headers = [
@@ -1635,7 +1460,7 @@ function exportSpreadsheetCSV() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `owner-fish-port-report-${dateFilter}.csv`;
+  a.download = `fish-port-report-${dateFilter}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -1860,17 +1685,14 @@ document.addEventListener("keydown", e => {
 });
 
 (async () => {
-  await ensureDefaultPins();
-  populateLoginEmployees();
-  checkQuickQrLogin();
+  ensureDefaultEmployees();
+  applyUrlRoleParams();
   applyAuthView();
   updateLiveMonitorButton();
   render(false);
   syncCatchDefaults();
-  if (currentRole) {
-    await loadFromCloud({ silent: false });
-    startLiveMonitor();
-  }
+  await loadFromCloud({ silent: false });
+  startLiveMonitor();
 })();
 </script>
 </body>
