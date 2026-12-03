@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DIGITAL FISH MARKET MANAGEMENT SYTEM (Direct QR + Cloud Sync)</title>
+<title>DIGITAL FISH MARKET MANAGEMENT SYSTEM (Direct QR + Cloud Sync)</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -16,6 +16,7 @@
   }
   h1 { margin: 0; font-size: 24px; }
   h2 { margin: 0 0 10px; font-size: 15px; color: #7dd3fc; text-transform: uppercase; letter-spacing: 0.5px; }
+  h3 { margin: 14px 0 8px; font-size: 13px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.4px; }
 
   .topbar {
     display: flex;
@@ -224,17 +225,19 @@
   <h2 style="margin-bottom:14px;">🔐 Fish Port Login</h2>
   <form onsubmit="handleLogin(event)">
     <div class="row" style="margin-bottom:10px;">
-      <select id="loginRole">
+      <select id="loginRole" onchange="toggleEmployeeLoginSelect()">
         <option value="employee">Employee (Encode Data Only)</option>
         <option value="owner">Owner (Full Access + Spreadsheet Report)</option>
       </select>
+    </div>
+    <div id="employeeLoginRow" class="row" style="margin-bottom:10px;">
+      <select id="loginEmployeeSelect" aria-label="Select Employee Account"></select>
     </div>
     <div class="row" style="margin-bottom:10px;">
       <input id="loginPin" type="password" placeholder="Enter PIN" required autocomplete="current-password">
       <button type="submit">Log In</button>
     </div>
   </form>
-  <div class="muted">Default PINs — Owner: <b>1234</b> • Employee: <b>0000</b></div>
   <div id="loginError" class="error-text"></div>
 </div>
 
@@ -244,11 +247,14 @@
     <h2 style="margin-bottom:8px;">📱 Direct-Entry Ledger QR</h2>
     <p class="muted" style="margin:0 0 10px;">Scanning this QR code opens the ledger directly without asking for a PIN.</p>
     <div class="row" style="margin-bottom:8px;">
-      <input id="qrUrlInput" type="text" placeholder="https://your-hosted-ledger-link.com" oninput="updateQrPreview()">
-      <select id="qrDirectRole" onchange="updateQrPreview()" style="max-width:145px;">
+      <input id="qrUrlInput" type="text" placeholder="https://dandrev162-cell.github.io/index.html/" oninput="updateQrPreview()">
+      <select id="qrDirectRole" onchange="toggleQrEmployeeSelect();updateQrPreview();" style="max-width:145px;">
         <option value="employee">Direct: Employee</option>
         <option value="owner">Direct: Owner</option>
       </select>
+    </div>
+    <div id="qrEmployeeRow" class="row" style="margin-bottom:8px;">
+      <select id="qrEmployeeSelect" onchange="updateQrPreview()" aria-label="Select Employee for Direct QR"></select>
     </div>
     <div class="row" style="margin-bottom:8px;">
       <button type="button" class="btn-secondary" onclick="useCurrentPageUrl()">Use Current URL</button>
@@ -267,7 +273,7 @@
 <!-- MAIN APP -->
 <div id="appView" class="hidden">
   <div class="topbar">
-    <h1>🐟</h1>
+    <h1>🐟 Digital Fish Market Management System</h1>
     <div class="row">
       <span id="syncStatusBadge" class="pill pill-sync-warn">Local Only</span>
       <button type="button" class="btn-secondary" onclick="manualSync()">🔄 Sync Now</button>
@@ -459,12 +465,38 @@
     </div>
 
     <div class="card">
-      <h2>8. Owner Security & PIN Settings <span class="muted">(Owner Only)</span></h2>
+      <h2>8. Owner Security, Multi-Employee PINs & Settings <span class="muted">(Owner Only)</span></h2>
+
+      <h3>Owner PIN</h3>
       <div class="row">
         <input id="newOwnerPinInput" type="password" placeholder="New Owner PIN (min 4 chars)">
-        <input id="newEmployeePinInput" type="password" placeholder="New Employee PIN (min 4 chars)">
-        <button type="button" onclick="updatePins()">Save New PINs</button>
+        <button type="button" onclick="updateOwnerPin()">Save Owner PIN</button>
       </div>
+
+      <h3>Add or Update Employee / Salesman PIN</h3>
+      <div class="row" style="margin-bottom:10px;">
+        <select id="manageEmployeeSelect" onchange="fillEmployeeEditFields()" style="max-width:220px;">
+          <option value="">+ New Employee / Salesman</option>
+        </select>
+        <input id="empNameInput" type="text" placeholder="Salesman / Employee name (e.g. Carlo)">
+        <input id="empPinInput" type="password" placeholder="Employee PIN (min 4 chars)">
+        <button type="button" onclick="saveEmployeeAccount()">Save Employee PIN</button>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Employee ID</th>
+              <th>Name / Label</th>
+              <th>PIN Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="employeeAccountsBody"></tbody>
+        </table>
+      </div>
+
       <div id="pinStatusMsg" class="muted" style="margin-top:8px;"></div>
     </div>
   </div>
@@ -474,951 +506,10 @@
 // Paste your deployed Google Apps Script Web App URL below to enable multi-device sync:
 const SYNC_URL = "PASTE_YOUR_WEB_APP_URL_HERE";
 
-const STORAGE_KEY = "fishPortBroker_v13";
-const SESSION_KEY = "fishPortBroker_session_v13";
-const QR_URL_KEY = "fishPortBroker_qrUrl_v13";
+const STORAGE_KEY = "fishPortBroker_v14";
+const SESSION_KEY = "fishPortBroker_session_v14";
+const QR_URL_KEY = "fishPortBroker_qrUrl_v14";
 const EMPTY_RECEIPT_MSG = `<span style="color:#64748b;">Select a sale or receipt below to view receipt.</span>`;
 
 let state = {
-  sellers: [],
-  catches: [],
-  transactions: [],
-  nextId: 1,
-  nextSellerSeq: 1,
-  nextReceiptSeq: 1,
-  auth: {
-    ownerHash: null,
-    employeeHash: null
-  }
-};
-
-let currentRole = null;
-let selectedReceiptNo = null;
-let syncTimer = null;
-
-try {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (raw) {
-    const parsed = JSON.parse(raw);
-    state = { ...state, ...parsed, auth: { ...state.auth, ...(parsed.auth || {}) } };
-  }
-  currentRole = sessionStorage.getItem(SESSION_KEY);
-} catch (e) {}
-
-function checkQuickQrLogin() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const quick = (params.get("quick") || "").toLowerCase();
-    if (quick === "employee" || quick === "owner") {
-      currentRole = quick;
-      sessionStorage.setItem(SESSION_KEY, quick);
-    }
-  } catch (e) {}
-}
-
-const hasCloudUrl = () => Boolean(SYNC_URL && !SYNC_URL.includes("PASTE_YOUR_WEB_APP_URL_HERE"));
-
-function setSyncStatus(text, tone = "warn") {
-  const el = document.getElementById("syncStatusBadge");
-  if (!el) return;
-  el.textContent = text;
-  el.className = `pill pill-sync-${tone}`;
-}
-
-function buildDirectQrLink(baseUrl, role) {
-  const clean = (baseUrl || "").trim();
-  if (!clean) return "";
-  try {
-    const u = new URL(clean);
-    u.searchParams.set("quick", role === "owner" ? "owner" : "employee");
-    return u.toString();
-  } catch (e) {
-    const sep = clean.includes("?") ? "&" : "?";
-    return `${clean}${sep}quick=${encodeURIComponent(role === "owner" ? "owner" : "employee")}`;
-  }
-}
-
-function openQrModal() {
-  const input = document.getElementById("qrUrlInput");
-  let savedUrl = "";
-  try { savedUrl = localStorage.getItem(QR_URL_KEY) || ""; } catch (e) {}
-  if (!savedUrl && /^https?:\/\//i.test(window.location.href)) {
-    try {
-      const u = new URL(window.location.href);
-      u.searchParams.delete("quick");
-      savedUrl = u.toString();
-    } catch (e) {
-      savedUrl = window.location.href;
-    }
-  }
-  input.value = savedUrl;
-  updateQrPreview();
-  document.getElementById("qrModal").classList.remove("hidden");
-}
-
-function closeQrModal() {
-  document.getElementById("qrModal").classList.add("hidden");
-}
-
-function useCurrentPageUrl() {
-  try {
-    const u = new URL(window.location.href);
-    u.searchParams.delete("quick");
-    document.getElementById("qrUrlInput").value = u.toString();
-  } catch (e) {
-    document.getElementById("qrUrlInput").value = window.location.href;
-  }
-  updateQrPreview();
-}
-
-function updateQrPreview() {
-  const rawUrl = document.getElementById("qrUrlInput").value.trim();
-  const role = document.getElementById("qrDirectRole").value;
-  const img = document.getElementById("qrImage");
-  const warn = document.getElementById("qrWarning");
-  try { localStorage.setItem(QR_URL_KEY, rawUrl); } catch (e) {}
-
-  if (!rawUrl) {
-    img.removeAttribute("src");
-    warn.textContent = "Enter your hosted https:// ledger link to generate a direct-entry QR code.";
-    return;
-  }
-
-  const directUrl = buildDirectQrLink(rawUrl, role);
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(directUrl)}`;
-
-  if (/^file:\/\//i.test(directUrl)) {
-    warn.textContent = "Note: file:// links only open on this computer. Host the HTML file online to scan from a phone.";
-  } else {
-    warn.textContent = `Direct link: ${directUrl}`;
-  }
-}
-
-function copyQrUrl() {
-  const rawUrl = document.getElementById("qrUrlInput").value.trim();
-  const role = document.getElementById("qrDirectRole").value;
-  const directUrl = buildDirectQrLink(rawUrl, role);
-  if (!directUrl) return alert("Enter a link first.");
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(directUrl).then(() => alert("Direct link copied!")).catch(() => alert(directUrl));
-  } else {
-    alert(directUrl);
-  }
-}
-
-function saveLocalOnly() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-}
-
-async function syncToCloud() {
-  if (!hasCloudUrl()) {
-    setSyncStatus("Local Only (Set SYNC_URL)", "warn");
-    return;
-  }
-  setSyncStatus("Syncing...", "warn");
-  try {
-    const res = await fetch(SYNC_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(state)
-    });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    setSyncStatus("Synced ✓", "ok");
-  } catch (err) {
-    console.warn("Cloud sync failed:", err);
-    setSyncStatus("Offline / Retry Needed", "err");
-  }
-}
-
-async function loadFromCloud() {
-  if (!hasCloudUrl()) {
-    setSyncStatus("Local Only (Set SYNC_URL)", "warn");
-    return;
-  }
-  setSyncStatus("Loading Cloud...", "warn");
-  try {
-    const res = await fetch(SYNC_URL);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const remote = await res.json();
-    if (remote && !remote.empty && Array.isArray(remote.transactions)) {
-      state = {
-        ...state,
-        ...remote,
-        auth: { ...state.auth, ...(remote.auth || {}) }
-      };
-      saveLocalOnly();
-      render(false);
-      syncCatchDefaults();
-    }
-    setSyncStatus("Synced ✓", "ok");
-  } catch (err) {
-    console.warn("Cloud load failed:", err);
-    setSyncStatus("Offline (Local Copy)", "err");
-  }
-}
-
-async function manualSync() {
-  await loadFromCloud();
-  await syncToCloud();
-}
-
-function save(pushCloud = true) {
-  saveLocalOnly();
-  if (!pushCloud) return;
-  if (!hasCloudUrl()) {
-    setSyncStatus("Local Only (Set SYNC_URL)", "warn");
-    return;
-  }
-  clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => { syncToCloud(); }, 400);
-}
-
-const val = id => document.getElementById(id).value.trim();
-const num = id => parseFloat(document.getElementById(id).value);
-const intVal = id => parseInt(document.getElementById(id).value, 10);
-const money = n => Number(n || 0).toFixed(2);
-const findCatch = id => state.catches.find(c => c.id === id);
-const findSellerByName = name => state.sellers.find(s => s.name.toLowerCase() === name.trim().toLowerCase());
-const findTxByReceipt = receiptNo => state.transactions.find(t => t.receiptNo === receiptNo);
-const isOwner = () => currentRole === "owner";
-
-function toLocalDateKey(dateValue) {
-  const d = dateValue ? new Date(dateValue) : new Date();
-  if (isNaN(d.getTime())) return "";
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-async function sha256(text) {
-  const data = new TextEncoder().encode(text);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map(b => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function ensureDefaultPins() {
-  if (!state.auth.ownerHash) state.auth.ownerHash = await sha256("1234");
-  if (!state.auth.employeeHash) state.auth.employeeHash = await sha256("0000");
-  saveLocalOnly();
-}
-
-async function handleLogin(event) {
-  event.preventDefault();
-  await ensureDefaultPins();
-  const role = document.getElementById("loginRole").value;
-  const pin = document.getElementById("loginPin").value;
-  const errEl = document.getElementById("loginError");
-  errEl.textContent = "";
-
-  const enteredHash = await sha256(pin);
-  const expectedHash = role === "owner" ? state.auth.ownerHash : state.auth.employeeHash;
-
-  if (enteredHash !== expectedHash) {
-    errEl.textContent = "Invalid PIN for selected role.";
-    return;
-  }
-
-  currentRole = role;
-  try { sessionStorage.setItem(SESSION_KEY, role); } catch (e) {}
-  document.getElementById("loginPin").value = "";
-  applyAuthView();
-  render(false);
-  syncCatchDefaults();
-  await loadFromCloud();
-}
-
-function logout() {
-  currentRole = null;
-  try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
-  try {
-    const u = new URL(window.location.href);
-    if (u.searchParams.has("quick")) {
-      u.searchParams.delete("quick");
-      window.history.replaceState({}, "", u.toString());
-    }
-  } catch (e) {}
-  applyAuthView();
-}
-
-async function updatePins() {
-  if (!isOwner()) return alert("Only the Owner can update PINs.");
-  const ownerPin = document.getElementById("newOwnerPinInput").value.trim();
-  const empPin = document.getElementById("newEmployeePinInput").value.trim();
-  const statusEl = document.getElementById("pinStatusMsg");
-
-  if (!ownerPin && !empPin) {
-    return alert("Enter a new Owner PIN or Employee PIN.");
-  }
-  if ((ownerPin && ownerPin.length < 4) || (empPin && empPin.length < 4)) {
-    return alert("PINs must be at least 4 characters.");
-  }
-
-  if (ownerPin) state.auth.ownerHash = await sha256(ownerPin);
-  if (empPin) state.auth.employeeHash = await sha256(empPin);
-
-  document.getElementById("newOwnerPinInput").value = "";
-  document.getElementById("newEmployeePinInput").value = "";
-  save(true);
-  statusEl.textContent = "PIN settings updated and synced.";
-}
-
-function applyAuthView() {
-  const loginView = document.getElementById("loginView");
-  const appView = document.getElementById("appView");
-  const ownerPanel = document.getElementById("ownerOnlyPanel");
-  const badge = document.getElementById("activeRoleBadge");
-  const eraseSellerBtn = document.getElementById("eraseSellerBtn");
-  const eraseReceiptBtn = document.getElementById("eraseReceiptBtn");
-
-  if (!currentRole) {
-    loginView.classList.remove("hidden");
-    appView.classList.add("hidden");
-    return;
-  }
-
-  loginView.classList.add("hidden");
-  appView.classList.remove("hidden");
-  badge.textContent = isOwner() ? "Logged in: OWNER" : "Logged in: EMPLOYEE (Encode Only)";
-
-  ownerPanel.classList.toggle("hidden", !isOwner());
-  eraseSellerBtn.classList.toggle("hidden", !isOwner());
-  eraseReceiptBtn.classList.toggle("hidden", !isOwner());
-}
-
-function toggleSection(bodyId, arrowId) {
-  const body = document.getElementById(bodyId);
-  const arrow = document.getElementById(arrowId);
-  const isOpen = body.classList.toggle("open");
-  arrow.textContent = isOpen ? "▾" : "▸";
-}
-
-function ensureSellerExists(name, contact = "", defaultComm = 5) {
-  const clean = name.trim();
-  if (!clean) return null;
-  let seller = findSellerByName(clean);
-  if (!seller) {
-    seller = {
-      id: state.nextId++,
-      code: "SLR-" + String(state.nextSellerSeq++).padStart(3, "0"),
-      name: clean,
-      contact: contact.trim(),
-      defaultComm: isNaN(defaultComm) ? 5 : Math.max(0, defaultComm)
-    };
-    state.sellers.push(seller);
-  }
-  return seller;
-}
-
-function addSellerRecord() {
-  const name = val("newSellerNameInput");
-  const contact = val("newSellerBoatInput");
-  const comm = isNaN(num("newSellerCommInput")) ? 5 : Math.max(0, num("newSellerCommInput"));
-
-  if (!name) return alert("Enter seller / owner name.");
-  const existing = findSellerByName(name);
-  if (existing) {
-    if (contact) existing.contact = contact;
-    existing.defaultComm = comm;
-  } else {
-    ensureSellerExists(name, contact, comm);
-  }
-
-  document.getElementById("newSellerNameInput").value = "";
-  document.getElementById("newSellerBoatInput").value = "";
-  render();
-}
-
-function editSeller(id, field, rawText) {
-  const seller = state.sellers.find(s => s.id === id);
-  if (!seller) return;
-  const text = rawText.trim();
-
-  if (field === "contact") seller.contact = text;
-  if (field === "defaultComm") {
-    const rate = parseFloat(text);
-    if (isNaN(rate) || rate < 0 || rate > 100) return render(false);
-    seller.defaultComm = rate;
-  }
-  render();
-  syncCatchDefaults();
-}
-
-function deleteSellerFromDB(id) {
-  if (!isOwner()) return alert("Only the Owner can delete sellers.");
-  const seller = state.sellers.find(s => s.id === id);
-  if (!seller) return;
-  const inUse =
-    state.catches.some(c => c.owner.toLowerCase() === seller.name.toLowerCase()) ||
-    state.transactions.some(t => t.owner.toLowerCase() === seller.name.toLowerCase());
-
-  if (inUse) {
-    return alert(`Cannot delete "${seller.name}" because they have arriving catch or receipt records.`);
-  }
-  if (!confirm(`Delete seller "${seller.name}" from Seller Database?`)) return;
-  state.sellers = state.sellers.filter(s => s.id !== id);
-  render();
-}
-
-function eraseSellerDB() {
-  if (!isOwner()) return alert("Only the Owner can erase the Seller Database.");
-  if (!state.sellers.length) return;
-  if (!confirm("Erase all entries in Seller Database?")) return;
-  state.sellers = [];
-  state.nextSellerSeq = 1;
-  render();
-}
-
-function eraseReceiptDB() {
-  if (!isOwner()) return alert("Only the Owner can erase the Receipt Database.");
-  if (!state.transactions.length) return;
-  if (!confirm("Erase all saved receipts and ledger transactions?")) return;
-  state.transactions = [];
-  state.nextReceiptSeq = 1;
-  selectedReceiptNo = null;
-  document.getElementById("buyerReceiptBox").innerHTML = EMPTY_RECEIPT_MSG;
-  document.getElementById("ownerReceiptBox").innerHTML = EMPTY_RECEIPT_MSG;
-  render();
-}
-
-function cleanupSoldOutCatches() {
-  state.catches = state.catches.filter(c => c.boxesLeft > 0);
-}
-
-function recalcTransaction(tx) {
-  tx.total = tx.boxes * tx.price;
-  tx.commission = tx.total * (tx.commRate / 100);
-  tx.ownerNet = tx.total - tx.commission;
-  tx.balance = Math.max(0, tx.total - tx.paid);
-}
-
-function addCatch() {
-  const owner = val("ownerInput");
-  const fish = val("fishInput");
-  const boxes = intVal("boxesInput");
-  const rawPrice = val("basePriceInput");
-  const refPrice = rawPrice === "" ? null : parseFloat(rawPrice);
-
-  if (!owner || !fish || isNaN(boxes) || boxes <= 0) {
-    return alert("Enter seller / owner, fish type, and valid boxes.");
-  }
-  if (refPrice !== null && (isNaN(refPrice) || refPrice <= 0)) {
-    return alert("Reference price must be greater than 0 if entered.");
-  }
-
-  const seller = ensureSellerExists(owner);
-
-  const existing = state.catches.find(
-    c => c.owner.toLowerCase() === seller.name.toLowerCase() && c.fish.toLowerCase() === fish.toLowerCase()
-  );
-
-  let targetId;
-  if (existing) {
-    existing.boxesLeft += boxes;
-    if (refPrice !== null) existing.refPrice = refPrice;
-    targetId = existing.id;
-  } else {
-    const created = {
-      id: state.nextId++,
-      owner: seller.name,
-      fish,
-      boxesLeft: boxes,
-      refPrice: refPrice
-    };
-    state.catches.push(created);
-    targetId = created.id;
-  }
-
-  ["ownerInput", "fishInput", "boxesInput", "basePriceInput"].forEach(id => {
-    document.getElementById(id).value = "";
-  });
-
-  render();
-  document.getElementById("catchSelect").value = String(targetId);
-  syncCatchDefaults();
-}
-
-function deleteCatch(id) {
-  if (state.transactions.some(t => t.catchId === id && !t.removedFromLedger)) {
-    return alert("Cannot remove catch that has active sales in the ledger.");
-  }
-  state.catches = state.catches.filter(c => c.id !== id);
-  render();
-  syncCatchDefaults();
-}
-
-function clearAllCatches() {
-  if (!state.catches.length) return;
-  const deletable = state.catches.filter(
-    c => !state.transactions.some(t => t.catchId === c.id && !t.removedFromLedger)
-  );
-  if (!deletable.length) {
-    return alert("All arriving catches have active sales in the ledger.");
-  }
-  if (!confirm(`Clear ${deletable.length} arriving catch entry/entries?`)) return;
-  const deletableIds = new Set(deletable.map(c => c.id));
-  state.catches = state.catches.filter(c => !deletableIds.has(c.id));
-  render();
-  syncCatchDefaults();
-}
-
-function syncCatchDefaults() {
-  const c = findCatch(intVal("catchSelect"));
-  document.getElementById("salePriceInput").value = c && c.refPrice > 0 ? c.refPrice : "";
-  if (c) {
-    const seller = findSellerByName(c.owner);
-    if (seller) document.getElementById("commRateInput").value = seller.defaultComm;
-  }
-}
-
-function recordSale() {
-  const c = findCatch(intVal("catchSelect"));
-  const buyer = val("buyerInput");
-  const boxes = intVal("saleBoxesInput");
-  const price = num("salePriceInput");
-  const paidRaw = val("salePaidInput");
-  const paid = paidRaw === "" ? 0 : parseFloat(paidRaw);
-  const commRate = isNaN(num("commRateInput")) ? 5 : Math.max(0, num("commRateInput"));
-
-  if (!c) return alert("Add and select an arriving catch first.");
-  if (!buyer) return alert("Enter buyer name.");
-  if (isNaN(boxes) || boxes <= 0) return alert("Enter valid boxes sold.");
-  if (boxes > c.boxesLeft) return alert(`Only ${c.boxesLeft} boxes left for ${c.fish}.`);
-  if (isNaN(price) || price <= 0) return alert("Enter a valid sale price per box.");
-  if (isNaN(paid) || paid < 0) return alert("Enter a valid paid amount.");
-
-  ensureSellerExists(c.owner, "", commRate);
-
-  c.boxesLeft -= boxes;
-  const catchStillAvailable = c.boxesLeft > 0;
-  const catchIdToKeep = c.id;
-  const now = new Date();
-
-  const tx = {
-    id: state.nextId++,
-    receiptNo: "RCP-" + String(state.nextReceiptSeq++).padStart(4, "0"),
-    date: now.toLocaleString(),
-    dateKey: toLocalDateKey(now),
-    catchId: c.id,
-    owner: c.owner,
-    fish: c.fish,
-    buyer,
-    boxes,
-    price,
-    paid,
-    commRate,
-    removedFromLedger: false
-  };
-  recalcTransaction(tx);
-  state.transactions.unshift(tx);
-
-  ["buyerInput", "saleBoxesInput", "salePaidInput"].forEach(id => {
-    document.getElementById(id).value = "";
-  });
-
-  cleanupSoldOutCatches();
-  render();
-  if (catchStillAvailable) document.getElementById("catchSelect").value = String(catchIdToKeep);
-  syncCatchDefaults();
-  showReceipt(tx.receiptNo);
-}
-
-function editSale(id, field, rawText) {
-  const tx = state.transactions.find(t => t.id === id);
-  if (!tx) return;
-  const text = rawText.trim();
-
-  if (field === "buyer" && text) tx.buyer = text;
-  if (field === "boxes") {
-    const nextBoxes = parseInt(text, 10);
-    if (isNaN(nextBoxes) || nextBoxes <= 0) return render(false);
-    const diff = nextBoxes - tx.boxes;
-    const c = findCatch(tx.catchId);
-    if (c) {
-      if (diff > c.boxesLeft) {
-        alert(`Only ${c.boxesLeft} boxes left in stock.`);
-        return render(false);
-      }
-      c.boxesLeft -= diff;
-    } else if (diff > 0) {
-      alert("This catch is already sold out.");
-      return render(false);
-    }
-    tx.boxes = nextBoxes;
-  }
-  if (field === "price") {
-    const nextPrice = parseFloat(text);
-    if (isNaN(nextPrice) || nextPrice <= 0) return render(false);
-    tx.price = nextPrice;
-  }
-  if (field === "paid") {
-    const nextPaid = parseFloat(text);
-    if (isNaN(nextPaid) || nextPaid < 0) return render(false);
-    tx.paid = nextPaid;
-  }
-
-  recalcTransaction(tx);
-  cleanupSoldOutCatches();
-  render();
-  if (selectedReceiptNo === tx.receiptNo) showReceipt(tx.receiptNo);
-}
-
-function editStock(catchId, rawText) {
-  const c = findCatch(catchId);
-  const nextStock = parseInt(rawText.trim(), 10);
-  if (!c || isNaN(nextStock) || nextStock < 0) return render(false);
-  c.boxesLeft = nextStock;
-  cleanupSoldOutCatches();
-  render();
-}
-
-function removeFromLedger(id) {
-  if (!confirm("Remove from active ledger? (Receipt stays saved in Receipt Database)")) return;
-  const tx = state.transactions.find(t => t.id === id);
-  if (!tx) return;
-  const c = findCatch(tx.catchId);
-  if (c) {
-    c.boxesLeft += tx.boxes;
-  } else if (tx.boxes > 0) {
-    state.catches.push({
-      id: tx.catchId,
-      owner: tx.owner,
-      fish: tx.fish,
-      boxesLeft: tx.boxes,
-      refPrice: tx.price
-    });
-  }
-  tx.removedFromLedger = true;
-  render();
-}
-
-function deleteReceiptFromDB(receiptNo) {
-  if (!isOwner()) return alert("Only the Owner can delete receipts.");
-  if (!confirm(`Permanently delete ${receiptNo} from Receipt Database?`)) return;
-  state.transactions = state.transactions.filter(t => t.receiptNo !== receiptNo);
-  if (selectedReceiptNo === receiptNo) {
-    selectedReceiptNo = null;
-    document.getElementById("buyerReceiptBox").innerHTML = EMPTY_RECEIPT_MSG;
-    document.getElementById("ownerReceiptBox").innerHTML = EMPTY_RECEIPT_MSG;
-  }
-  render();
-}
-
-function buildReceiptMarkup(tx, role) {
-  const seller = findSellerByName(tx.owner);
-  const boatNote = seller && seller.contact ? ` (${seller.contact})` : "";
-  const header = role === "buyer" ? "BUYER RECEIPT" : "SELLER RECEIPT";
-  const partyLine = role === "buyer"
-    ? `Buyer: <b>${tx.buyer}</b><br>Seller / Boat: ${tx.owner}${boatNote}`
-    : `Seller / Boat: <b>${tx.owner}${boatNote}</b><br>Buyer: ${tx.buyer}`;
-  const settlementLine = role === "buyer"
-    ? `Total: <b>${money(tx.total)}</b><br>Paid: ${money(tx.paid)}<br>Balance: <b>${money(tx.balance)}</b>`
-    : `Gross Sale: ${money(tx.total)}<br>Commission (${tx.commRate}%): -${money(tx.commission)}<br>Seller Net Payout: <b>${money(tx.ownerNet)}</b>`;
-
-  return `
-    <strong>${header} (${tx.receiptNo})</strong><br>
-    <small>${tx.date}</small><hr>
-    ${partyLine}<br>
-    Fish: <b>${tx.fish}</b><br>
-    Boxes: ${tx.boxes} × ${money(tx.price)}<br>
-    ${settlementLine}
-  `;
-}
-
-function showReceipt(receiptNo) {
-  selectedReceiptNo = receiptNo;
-  const tx = findTxByReceipt(receiptNo);
-  if (!tx) return;
-  document.getElementById("buyerReceiptBox").innerHTML = buildReceiptMarkup(tx, "buyer");
-  document.getElementById("ownerReceiptBox").innerHTML = buildReceiptMarkup(tx, "owner");
-}
-
-function printReceipt(role) {
-  const tx = selectedReceiptNo ? findTxByReceipt(selectedReceiptNo) : null;
-  if (!tx) return alert("Select a sale or receipt first.");
-  const win = window.open("", "", "width=380,height=520");
-  win.document.write(`<body style="font-family:Arial;padding:20px;line-height:1.6;">${buildReceiptMarkup(tx, role)}</body>`);
-  win.document.close();
-  win.print();
-}
-
-function downloadJSON(data, prefix) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${prefix}-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function exportSellersJSON() { downloadJSON(state.sellers, "fish-port-sellers"); }
-function exportReceiptsJSON() { downloadJSON(state.transactions, "fish-port-receipts"); }
-
-function getFilteredReportTransactions() {
-  const dateFilter = document.getElementById("reportDateInput")?.value || "";
-  if (!dateFilter) return state.transactions;
-  return state.transactions.filter(tx => (tx.dateKey || toLocalDateKey(tx.date)) === dateFilter);
-}
-
-function clearReportDate() {
-  const dateEl = document.getElementById("reportDateInput");
-  if (dateEl) dateEl.value = "";
-  renderSpreadsheetReport();
-}
-
-function exportSpreadsheetCSV() {
-  if (!isOwner()) return alert("Only the Owner can export the spreadsheet report.");
-  const rowsToExport = getFilteredReportTransactions();
-  const dateFilter = document.getElementById("reportDateInput")?.value || "all-dates";
-  const headers = [
-    "Receipt #", "Date", "Seller", "Buyer", "Fish", "Boxes",
-    "Price / Box", "Gross Total", "Paid", "Balance", "Comm %", "Commission", "Seller Net"
-  ];
-  const escapeCsv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = rowsToExport.map(tx => [
-    tx.receiptNo, tx.date, tx.owner, tx.buyer, tx.fish, tx.boxes,
-    money(tx.price), money(tx.total), money(tx.paid), money(tx.balance),
-    tx.commRate, money(tx.commission), money(tx.ownerNet)
-  ].map(escapeCsv).join(","));
-
-  const csv = [headers.map(escapeCsv).join(","), ...rows].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `owner-fish-port-report-${dateFilter}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function renderSpreadsheetReport() {
-  if (!isOwner()) return;
-  const body = document.getElementById("spreadsheetBody");
-  const foot = document.getElementById("spreadsheetFoot");
-  const list = getFilteredReportTransactions();
-
-  if (!list.length) {
-    body.innerHTML = `<tr><td colspan="13" class="muted">No transactions for the selected date.</td></tr>`;
-    foot.innerHTML = "";
-    return;
-  }
-
-  let sumBoxes = 0, sumTotal = 0, sumPaid = 0, sumBal = 0, sumComm = 0, sumNet = 0;
-
-  body.innerHTML = list.map(tx => {
-    sumBoxes += tx.boxes;
-    sumTotal += tx.total;
-    sumPaid += tx.paid;
-    sumBal += tx.balance;
-    sumComm += tx.commission;
-    sumNet += tx.ownerNet;
-
-    return `
-      <tr>
-        <td>${tx.receiptNo}</td>
-        <td>${tx.date}</td>
-        <td>${tx.owner}</td>
-        <td>${tx.buyer}</td>
-        <td>${tx.fish}</td>
-        <td>${tx.boxes}</td>
-        <td>${money(tx.price)}</td>
-        <td>${money(tx.total)}</td>
-        <td>${money(tx.paid)}</td>
-        <td>${money(tx.balance)}</td>
-        <td>${tx.commRate}%</td>
-        <td>${money(tx.commission)}</td>
-        <td>${money(tx.ownerNet)}</td>
-      </tr>
-    `;
-  }).join("");
-
-  foot.innerHTML = `
-    <tr>
-      <td colspan="5">TOTAL</td>
-      <td>${sumBoxes}</td>
-      <td>-</td>
-      <td>${money(sumTotal)}</td>
-      <td>${money(sumPaid)}</td>
-      <td>${money(sumBal)}</td>
-      <td>-</td>
-      <td>${money(sumComm)}</td>
-      <td>${money(sumNet)}</td>
-    </tr>
-  `;
-}
-
-function renderSellerDB() {
-  const query = val("sellerSearchInput").toLowerCase();
-  const tbody = document.getElementById("sellerDbBody");
-
-  const filtered = state.sellers.filter(s => {
-    if (!query) return true;
-    return [s.code, s.name, s.contact || ""].some(f => f.toLowerCase().includes(query));
-  });
-
-  if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="muted">No sellers in database yet.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = filtered.map(s => {
-    const activeBoxes = state.catches
-      .filter(c => c.owner.toLowerCase() === s.name.toLowerCase())
-      .reduce((sum, c) => sum + c.boxesLeft, 0);
-
-    const sellerTxs = state.transactions.filter(t => t.owner.toLowerCase() === s.name.toLowerCase());
-    const boxesSold = sellerTxs.reduce((sum, t) => sum + t.boxes, 0);
-    const grossSales = sellerTxs.reduce((sum, t) => sum + t.total, 0);
-    const totalComm = sellerTxs.reduce((sum, t) => sum + t.commission, 0);
-    const totalNet = sellerTxs.reduce((sum, t) => sum + t.ownerNet, 0);
-
-    return `
-      <tr>
-        <td><b>${s.code}</b></td>
-        <td><b>${s.name}</b></td>
-        <td contenteditable="true" onblur="editSeller(${s.id},'contact',this.innerText)">${s.contact || "-"}</td>
-        <td contenteditable="true" onblur="editSeller(${s.id},'defaultComm',this.innerText)">${s.defaultComm}</td>
-        <td>${activeBoxes}</td>
-        <td>${boxesSold}</td>
-        <td>${money(grossSales)}</td>
-        <td>${money(totalComm)}</td>
-        <td><b>${money(totalNet)}</b></td>
-        <td>
-          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="document.getElementById('ownerInput').value='${s.name.replace(/'/g, "\\'")}';document.getElementById('fishInput').focus();">Select</button>
-          ${isOwner() ? `<button type="button" class="btn-del" onclick="deleteSellerFromDB(${s.id})">×</button>` : ""}
-        </td>
-      </tr>
-    `;
-  }).join("");
-}
-
-function renderReceiptDB() {
-  const query = val("receiptSearchInput").toLowerCase();
-  const filter = document.getElementById("receiptFilterSelect").value;
-  const tbody = document.getElementById("receiptDbBody");
-
-  const filtered = state.transactions.filter(tx => {
-    if (filter === "unpaid" && tx.balance <= 0) return false;
-    if (filter === "paid" && tx.balance > 0) return false;
-    if (!query) return true;
-    return [tx.receiptNo, tx.owner, tx.buyer, tx.fish].some(field => field.toLowerCase().includes(query));
-  });
-
-  if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="12" class="muted">No matching receipts in database.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = filtered.map(tx => {
-    const statusBadge = tx.balance > 0
-      ? `<span class="badge badge-debt">Unpaid</span>`
-      : `<span class="badge badge-paid">Paid</span>`;
-
-    return `
-      <tr onclick="showReceipt('${tx.receiptNo}')">
-        <td><b>${tx.receiptNo}</b></td>
-        <td>${tx.date}</td>
-        <td>${tx.owner}</td>
-        <td><b>${tx.buyer}</b></td>
-        <td>${tx.fish}</td>
-        <td>${tx.boxes}</td>
-        <td>${money(tx.price)}</td>
-        <td>${money(tx.total)}</td>
-        <td>${money(tx.paid)}</td>
-        <td>${money(tx.balance)}</td>
-        <td>${statusBadge}</td>
-        <td>
-          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="event.stopPropagation();showReceipt('${tx.receiptNo}');printReceipt('buyer')">Print</button>
-          ${isOwner() ? `<button type="button" class="btn-del" onclick="event.stopPropagation();deleteReceiptFromDB('${tx.receiptNo}')">×</button>` : ""}
-        </td>
-      </tr>
-    `;
-  }).join("");
-}
-
-function render(pushCloud = true) {
-  cleanupSoldOutCatches();
-  save(pushCloud);
-
-  document.getElementById("catchList").innerHTML = state.catches.length
-    ? state.catches.map(c => `
-        <span class="tag">
-          <b>${c.owner}</b> — ${c.fish} (${c.boxesLeft} boxes left${c.refPrice ? ` @ ${money(c.refPrice)}` : ""})
-          <button type="button" class="btn-del" onclick="deleteCatch(${c.id})">×</button>
-        </span>
-      `).join("")
-    : `<span class="muted">No arriving catch logged yet.</span>`;
-
-  const sel = document.getElementById("catchSelect");
-  const prevVal = sel.value;
-  sel.innerHTML = state.catches.length
-    ? state.catches.map(c => `<option value="${c.id}">${c.owner} — ${c.fish} (${c.boxesLeft} left)</option>`).join("")
-    : `<option value="">-- No Catch Available --</option>`;
-  if (prevVal && state.catches.some(c => String(c.id) === prevVal)) sel.value = prevVal;
-
-  document.getElementById("sellerSuggestions").innerHTML = state.sellers
-    .map(s => `<option value="${s.name.replace(/"/g, "&quot;")}">`)
-    .join("");
-
-  const buyerNames = [...new Set(state.transactions.map(t => t.buyer))];
-  document.getElementById("buyerSuggestions").innerHTML = buyerNames
-    .map(name => `<option value="${name.replace(/"/g, "&quot;")}">`)
-    .join("");
-
-  const activeSales = state.transactions.filter(t => !t.removedFromLedger);
-  const body = document.getElementById("ledgerBody");
-
-  if (!activeSales.length) {
-    body.innerHTML = `<tr><td colspan="13" class="muted">No active sales recorded yet.</td></tr>`;
-  } else {
-    body.innerHTML = activeSales.map(tx => {
-      const c = findCatch(tx.catchId);
-      return `
-        <tr onclick="showReceipt('${tx.receiptNo}')">
-          <td><b>${tx.receiptNo}</b></td>
-          <td>${tx.owner}</td>
-          <td>${tx.fish}</td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'buyer',this.innerText)"><b>${tx.buyer}</b></td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'boxes',this.innerText)">${tx.boxes}</td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'price',this.innerText)">${money(tx.price)}</td>
-          <td>${money(tx.total)}</td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'paid',this.innerText)">${money(tx.paid)}</td>
-          <td>${money(tx.balance)}</td>
-          <td>${money(tx.commission)}</td>
-          <td>${money(tx.ownerNet)}</td>
-          <td contenteditable="true" onblur="editStock(${tx.catchId},this.innerText)">${c ? c.boxesLeft : 0}</td>
-          <td><button type="button" class="btn-del" onclick="event.stopPropagation();removeFromLedger(${tx.id})">×</button></td>
-        </tr>
-      `;
-    }).join("");
-  }
-
-  renderSellerDB();
-  renderReceiptDB();
-  renderSpreadsheetReport();
-}
-
-document.addEventListener("keydown", e => {
-  if (e.key === "Enter" && document.activeElement.isContentEditable) {
-    e.preventDefault();
-    document.activeElement.blur();
-  }
-});
-
-(async () => {
-  await ensureDefaultPins();
-  checkQuickQrLogin();
-  applyAuthView();
-  render(false);
-  syncCatchDefaults();
-  if (currentRole) {
-    await loadFromCloud();
-  }
-})();
-</script>
-</body>
-</html>
-
+  sellers
