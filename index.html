@@ -510,8 +510,7 @@
 </div>
 
 <script>
-// Paste your deployed Google Apps Script Web App URL below to enable multi-device sync:
-const SYNC_URL = "PASTE_YOUR_WEB_APP_URL_HERE";
+const SYNC_URL = "https://script.google.com/macros/s/AKfycbwIRv9vqd5g78ypT50TvOXG-Hsryu3n6bBykDOrugc6noYzUnypxX_IqSQCIlbjSjuK4A/exec";
 
 const STORAGE_KEY = "fishPortBroker_v15";
 const SESSION_KEY = "fishPortBroker_session_v15";
@@ -541,17 +540,39 @@ let selectedReceiptNo = null;
 let syncTimer = null;
 let livePollTimer = null;
 let liveMonitorEnabled = true;
+let isSyncing = false;
+
+function escHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escJs(str) {
+  return String(str ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, " ");
+}
 
 try {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (raw) {
     const parsed = JSON.parse(raw);
-    state = {
-      ...state,
-      ...parsed,
-      employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-      auth: { ...state.auth, ...(parsed.auth || {}) }
-    };
+    if (parsed && typeof parsed === "object") {
+      state = {
+        ...state,
+        ...parsed,
+        sellers: Array.isArray(parsed.sellers) ? parsed.sellers : [],
+        catches: Array.isArray(parsed.catches) ? parsed.catches : [],
+        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+        employees: Array.isArray(parsed.employees) ? parsed.employees : [],
+        auth: { ...state.auth, ...(parsed.auth || {}) }
+      };
+    }
   }
   const savedSession = sessionStorage.getItem(SESSION_KEY);
   if (savedSession) {
@@ -611,7 +632,11 @@ function checkQuickQrLogin() {
   } catch (e) {}
 }
 
-const hasCloudUrl = () => Boolean(SYNC_URL && !SYNC_URL.includes("PASTE_YOUR_WEB_APP_URL_HERE"));
+const hasCloudUrl = () => Boolean(
+  SYNC_URL &&
+  !SYNC_URL.includes("PASTE_YOUR_WEB_APP_URL_HERE") &&
+  /^https?:\/\//i.test(SYNC_URL)
+);
 
 function setSyncStatus(text, tone = "warn") {
   const el = document.getElementById("syncStatusBadge");
@@ -632,7 +657,7 @@ function startLiveMonitor() {
   updateLiveMonitorButton();
   if (!liveMonitorEnabled || !currentRole || !hasCloudUrl()) return;
   livePollTimer = setInterval(() => {
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "visible" && !isSyncing) {
       loadFromCloud({ silent: true });
     }
   }, LIVE_POLL_MS);
@@ -684,7 +709,7 @@ function populateQrEmployeeSelect() {
   if (!sel) return;
   const prev = sel.value;
   sel.innerHTML = `<option value="">Any Employee (General Link)</option>` +
-    state.employees.map(emp => `<option value="${emp.id}">${getEmployeeDisplayLabel(emp)}</option>`).join("");
+    state.employees.map(emp => `<option value="${escHtml(emp.id)}">${escHtml(getEmployeeDisplayLabel(emp))}</option>`).join("");
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
@@ -776,6 +801,8 @@ async function syncToCloud() {
     setSyncStatus("Local Only (Set SYNC_URL)", "warn");
     return;
   }
+  if (isSyncing) return;
+  isSyncing = true;
   state.lastUpdated = Date.now();
   saveLocalOnly();
   setSyncStatus("Syncing...", "warn");
@@ -790,6 +817,8 @@ async function syncToCloud() {
   } catch (err) {
     console.warn("Cloud sync failed:", err);
     setSyncStatus("Offline / Retry Needed", "err");
+  } finally {
+    isSyncing = false;
   }
 }
 
@@ -798,13 +827,15 @@ async function loadFromCloud({ silent = false } = {}) {
     setSyncStatus("Local Only (Set SYNC_URL)", "warn");
     return;
   }
+  if (isSyncing) return;
+  isSyncing = true;
   if (!silent) setSyncStatus("Loading Cloud...", "warn");
   try {
     const sep = SYNC_URL.includes("?") ? "&" : "?";
     const res = await fetch(`${SYNC_URL}${sep}t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const remote = await res.json();
-    if (remote && !remote.empty && Array.isArray(remote.transactions)) {
+    if (remote && typeof remote === "object" && !remote.empty && Array.isArray(remote.transactions)) {
       const remoteUpdated = Number(remote.lastUpdated || 0);
       const localUpdated = Number(state.lastUpdated || 0);
       const remoteSnapshot = JSON.stringify({
@@ -824,6 +855,9 @@ async function loadFromCloud({ silent = false } = {}) {
         state = {
           ...state,
           ...remote,
+          sellers: Array.isArray(remote.sellers) ? remote.sellers : state.sellers,
+          catches: Array.isArray(remote.catches) ? remote.catches : state.catches,
+          transactions: remote.transactions,
           employees: Array.isArray(remote.employees) ? remote.employees : state.employees,
           auth: { ...state.auth, ...(remote.auth || {}) }
         };
@@ -837,6 +871,8 @@ async function loadFromCloud({ silent = false } = {}) {
   } catch (err) {
     console.warn("Cloud load failed:", err);
     setSyncStatus("Offline (Local Copy)", "err");
+  } finally {
+    isSyncing = false;
   }
 }
 
@@ -918,7 +954,7 @@ function populateLoginEmployees() {
   if (!sel) return;
   const prev = sel.value;
   sel.innerHTML = `<option value="">Any Employee PIN (Auto-Match)</option>` +
-    state.employees.map(emp => `<option value="${emp.id}">${getEmployeeDisplayLabel(emp)}</option>`).join("");
+    state.employees.map(emp => `<option value="${escHtml(emp.id)}">${escHtml(getEmployeeDisplayLabel(emp))}</option>`).join("");
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
@@ -1104,7 +1140,7 @@ function renderEmployeeAccountsTable() {
   const prevSel = sel.value;
 
   sel.innerHTML = `<option value="">+ New Employee / Salesman</option>` +
-    state.employees.map(emp => `<option value="${emp.id}">${getEmployeeDisplayLabel(emp)}</option>`).join("");
+    state.employees.map(emp => `<option value="${escHtml(emp.id)}">${escHtml(getEmployeeDisplayLabel(emp))}</option>`).join("");
   if (prevSel && [...sel.options].some(o => o.value === prevSel)) sel.value = prevSel;
 
   if (!state.employees.length) {
@@ -1114,12 +1150,12 @@ function renderEmployeeAccountsTable() {
 
   tbody.innerHTML = state.employees.map(emp => `
     <tr>
-      <td><b>${emp.code}</b></td>
-      <td><b>${emp.name || "-"}</b></td>
+      <td><b>${escHtml(emp.code)}</b></td>
+      <td><b>${escHtml(emp.name || "-")}</b></td>
       <td>${emp.pinHash ? "PIN Set ✓" : "Default PIN"}</td>
       <td>
-        <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="prepareEditEmployee('${emp.id}')">Edit / Reset PIN</button>
-        ${state.employees.length > 1 ? `<button type="button" class="btn-del" onclick="deleteEmployeeAccount('${emp.id}')">×</button>` : ""}
+        <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="prepareEditEmployee('${escJs(emp.id)}')">Edit / Reset PIN</button>
+        ${state.employees.length > 1 ? `<button type="button" class="btn-del" onclick="deleteEmployeeAccount('${escJs(emp.id)}')">×</button>` : ""}
       </td>
     </tr>
   `).join("");
@@ -1480,23 +1516,23 @@ function deleteReceiptFromDB(receiptNo) {
 
 function buildReceiptMarkup(tx, role) {
   const seller = findSellerByName(tx.owner);
-  const boatNote = seller && seller.contact ? ` (${seller.contact})` : "";
-  const soldByLine = tx.encodedBy ? `Sold By: <b>${tx.encodedBy}</b><br>` : "";
+  const boatNote = seller && seller.contact ? ` (${escHtml(seller.contact)})` : "";
+  const soldByLine = tx.encodedBy ? `Sold By: <b>${escHtml(tx.encodedBy)}</b><br>` : "";
   const header = role === "buyer" ? "BUYER RECEIPT" : "SELLER RECEIPT";
   const partyLine = role === "buyer"
-    ? `Buyer: <b>${tx.buyer}</b><br>Seller / Boat: ${tx.owner}${boatNote}`
-    : `Seller / Boat: <b>${tx.owner}${boatNote}</b><br>Buyer: ${tx.buyer}`;
+    ? `Buyer: <b>${escHtml(tx.buyer)}</b><br>Seller / Boat: ${escHtml(tx.owner)}${boatNote}`
+    : `Seller / Boat: <b>${escHtml(tx.owner)}${boatNote}</b><br>Buyer: ${escHtml(tx.buyer)}`;
   const settlementLine = role === "buyer"
     ? `Total: <b>${money(tx.total)}</b><br>Paid: ${money(tx.paid)}<br>Balance: <b>${money(tx.balance)}</b>`
-    : `Gross Sale: ${money(tx.total)}<br>Commission (${tx.commRate}%): -${money(tx.commission)}<br>Seller Net Payout: <b>${money(tx.ownerNet)}</b>`;
+    : `Gross Sale: ${money(tx.total)}<br>Commission (${escHtml(tx.commRate)}%): -${money(tx.commission)}<br>Seller Net Payout: <b>${money(tx.ownerNet)}</b>`;
 
   return `
-    <strong>${header} (${tx.receiptNo})</strong><br>
-    <small>${tx.date}</small><hr>
+    <strong>${header} (${escHtml(tx.receiptNo)})</strong><br>
+    <small>${escHtml(tx.date)}</small><hr>
     ${soldByLine}
     ${partyLine}<br>
-    Fish: <b>${tx.fish}</b><br>
-    Boxes: ${tx.boxes} × ${money(tx.price)}<br>
+    Fish: <b>${escHtml(tx.fish)}</b><br>
+    Boxes: ${escHtml(tx.boxes)} × ${money(tx.price)}<br>
     ${settlementLine}
   `;
 }
@@ -1512,7 +1548,8 @@ function showReceipt(receiptNo) {
 function printReceipt(role) {
   const tx = selectedReceiptNo ? findTxByReceipt(selectedReceiptNo) : null;
   if (!tx) return alert("Select a sale or receipt first.");
-  const win = window.open("", "", "width=380,height=520");
+  const win = window.open("", "", "width=380,height=520,noopener,noreferrer");
+  if (!win) return alert("Pop-up blocked. Allow pop-ups to print receipts.");
   win.document.write(`<body style="font-family:Arial;padding:20px;line-height:1.6;">${buildReceiptMarkup(tx, role)}</body>`);
   win.document.close();
   win.print();
@@ -1540,7 +1577,7 @@ function populateSalesmanFilter() {
     ...state.transactions.map(t => t.encodedBy).filter(Boolean)
   ])];
   sel.innerHTML = `<option value="all">All Salesmen</option>` +
-    names.map(n => `<option value="${n.replace(/"/g, "&quot;")}">${n}</option>`).join("");
+    names.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("");
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
@@ -1603,27 +1640,27 @@ function renderSpreadsheetReport() {
   let sumBoxes = 0, sumTotal = 0, sumPaid = 0, sumBal = 0, sumComm = 0, sumNet = 0;
 
   body.innerHTML = list.map(tx => {
-    sumBoxes += tx.boxes;
-    sumTotal += tx.total;
-    sumPaid += tx.paid;
-    sumBal += tx.balance;
-    sumComm += tx.commission;
-    sumNet += tx.ownerNet;
+    sumBoxes += Number(tx.boxes || 0);
+    sumTotal += Number(tx.total || 0);
+    sumPaid += Number(tx.paid || 0);
+    sumBal += Number(tx.balance || 0);
+    sumComm += Number(tx.commission || 0);
+    sumNet += Number(tx.ownerNet || 0);
 
     return `
       <tr>
-        <td>${tx.receiptNo}</td>
-        <td>${tx.date}</td>
-        <td><b>${tx.encodedBy || "Employee"}</b></td>
-        <td>${tx.owner}</td>
-        <td>${tx.buyer}</td>
-        <td>${tx.fish}</td>
-        <td>${tx.boxes}</td>
+        <td>${escHtml(tx.receiptNo)}</td>
+        <td>${escHtml(tx.date)}</td>
+        <td><b>${escHtml(tx.encodedBy || "Employee")}</b></td>
+        <td>${escHtml(tx.owner)}</td>
+        <td>${escHtml(tx.buyer)}</td>
+        <td>${escHtml(tx.fish)}</td>
+        <td>${escHtml(tx.boxes)}</td>
         <td>${money(tx.price)}</td>
         <td>${money(tx.total)}</td>
         <td>${money(tx.paid)}</td>
         <td>${money(tx.balance)}</td>
-        <td>${tx.commRate}%</td>
+        <td>${escHtml(tx.commRate)}%</td>
         <td>${money(tx.commission)}</td>
         <td>${money(tx.ownerNet)}</td>
       </tr>
@@ -1662,28 +1699,28 @@ function renderSellerDB() {
   tbody.innerHTML = filtered.map(s => {
     const activeBoxes = state.catches
       .filter(c => c.owner.toLowerCase() === s.name.toLowerCase())
-      .reduce((sum, c) => sum + c.boxesLeft, 0);
+      .reduce((sum, c) => sum + Number(c.boxesLeft || 0), 0);
 
     const sellerTxs = state.transactions.filter(t => t.owner.toLowerCase() === s.name.toLowerCase());
-    const boxesSold = sellerTxs.reduce((sum, t) => sum + t.boxes, 0);
-    const grossSales = sellerTxs.reduce((sum, t) => sum + t.total, 0);
-    const totalComm = sellerTxs.reduce((sum, t) => sum + t.commission, 0);
-    const totalNet = sellerTxs.reduce((sum, t) => sum + t.ownerNet, 0);
+    const boxesSold = sellerTxs.reduce((sum, t) => sum + Number(t.boxes || 0), 0);
+    const grossSales = sellerTxs.reduce((sum, t) => sum + Number(t.total || 0), 0);
+    const totalComm = sellerTxs.reduce((sum, t) => sum + Number(t.commission || 0), 0);
+    const totalNet = sellerTxs.reduce((sum, t) => sum + Number(t.ownerNet || 0), 0);
 
     return `
       <tr>
-        <td><b>${s.code}</b></td>
-        <td><b>${s.name}</b></td>
-        <td contenteditable="true" onblur="editSeller(${s.id},'contact',this.innerText)">${s.contact || "-"}</td>
-        <td contenteditable="true" onblur="editSeller(${s.id},'defaultComm',this.innerText)">${s.defaultComm}</td>
+        <td><b>${escHtml(s.code)}</b></td>
+        <td><b>${escHtml(s.name)}</b></td>
+        <td contenteditable="true" onblur="editSeller(${Number(s.id)},'contact',this.innerText)">${escHtml(s.contact || "-")}</td>
+        <td contenteditable="true" onblur="editSeller(${Number(s.id)},'defaultComm',this.innerText)">${escHtml(s.defaultComm)}</td>
         <td>${activeBoxes}</td>
         <td>${boxesSold}</td>
         <td>${money(grossSales)}</td>
         <td>${money(totalComm)}</td>
         <td><b>${money(totalNet)}</b></td>
         <td>
-          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="document.getElementById('ownerInput').value='${s.name.replace(/'/g, "\\'")}';document.getElementById('fishInput').focus();">Select</button>
-          ${isOwner() ? `<button type="button" class="btn-del" onclick="deleteSellerFromDB(${s.id})">×</button>` : ""}
+          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="document.getElementById('ownerInput').value='${escJs(s.name)}';document.getElementById('fishInput').focus();">Select</button>
+          ${isOwner() ? `<button type="button" class="btn-del" onclick="deleteSellerFromDB(${Number(s.id)})">×</button>` : ""}
         </td>
       </tr>
     `;
@@ -1713,22 +1750,22 @@ function renderReceiptDB() {
       : `<span class="badge badge-paid">Paid</span>`;
 
     return `
-      <tr onclick="showReceipt('${tx.receiptNo}')">
-        <td><b>${tx.receiptNo}</b></td>
-        <td>${tx.date}</td>
-        <td><b>${tx.encodedBy || "Employee"}</b></td>
-        <td>${tx.owner}</td>
-        <td><b>${tx.buyer}</b></td>
-        <td>${tx.fish}</td>
-        <td>${tx.boxes}</td>
+      <tr onclick="showReceipt('${escJs(tx.receiptNo)}')">
+        <td><b>${escHtml(tx.receiptNo)}</b></td>
+        <td>${escHtml(tx.date)}</td>
+        <td><b>${escHtml(tx.encodedBy || "Employee")}</b></td>
+        <td>${escHtml(tx.owner)}</td>
+        <td><b>${escHtml(tx.buyer)}</b></td>
+        <td>${escHtml(tx.fish)}</td>
+        <td>${escHtml(tx.boxes)}</td>
         <td>${money(tx.price)}</td>
         <td>${money(tx.total)}</td>
         <td>${money(tx.paid)}</td>
         <td>${money(tx.balance)}</td>
         <td>${statusBadge}</td>
         <td>
-          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="event.stopPropagation();showReceipt('${tx.receiptNo}');printReceipt('buyer')">Print</button>
-          ${isOwner() ? `<button type="button" class="btn-del" onclick="event.stopPropagation();deleteReceiptFromDB('${tx.receiptNo}')">×</button>` : ""}
+          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" onclick="event.stopPropagation();showReceipt('${escJs(tx.receiptNo)}');printReceipt('buyer')">Print</button>
+          ${isOwner() ? `<button type="button" class="btn-del" onclick="event.stopPropagation();deleteReceiptFromDB('${escJs(tx.receiptNo)}')">×</button>` : ""}
         </td>
       </tr>
     `;
@@ -1742,8 +1779,8 @@ function render(pushCloud = true) {
   document.getElementById("catchList").innerHTML = state.catches.length
     ? state.catches.map(c => `
         <span class="tag">
-          <b>${c.owner}</b> — ${c.fish} (${c.boxesLeft} boxes left${c.refPrice ? ` @ ${money(c.refPrice)}` : ""})
-          <button type="button" class="btn-del" onclick="deleteCatch(${c.id})">×</button>
+          <b>${escHtml(c.owner)}</b> — ${escHtml(c.fish)} (${escHtml(c.boxesLeft)} boxes left${c.refPrice ? ` @ ${money(c.refPrice)}` : ""})
+          <button type="button" class="btn-del" onclick="deleteCatch(${Number(c.id)})">×</button>
         </span>
       `).join("")
     : `<span class="muted">No arriving catch logged yet.</span>`;
@@ -1751,17 +1788,17 @@ function render(pushCloud = true) {
   const sel = document.getElementById("catchSelect");
   const prevVal = sel.value;
   sel.innerHTML = state.catches.length
-    ? state.catches.map(c => `<option value="${c.id}">${c.owner} — ${c.fish} (${c.boxesLeft} left)</option>`).join("")
+    ? state.catches.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.owner)} — ${escHtml(c.fish)} (${escHtml(c.boxesLeft)} left)</option>`).join("")
     : `<option value="">-- No Catch Available --</option>`;
   if (prevVal && state.catches.some(c => String(c.id) === prevVal)) sel.value = prevVal;
 
   document.getElementById("sellerSuggestions").innerHTML = state.sellers
-    .map(s => `<option value="${s.name.replace(/"/g, "&quot;")}">`)
+    .map(s => `<option value="${escHtml(s.name)}">`)
     .join("");
 
   const buyerNames = [...new Set(state.transactions.map(t => t.buyer))];
   document.getElementById("buyerSuggestions").innerHTML = buyerNames
-    .map(name => `<option value="${name.replace(/"/g, "&quot;")}">`)
+    .map(name => `<option value="${escHtml(name)}">`)
     .join("");
 
   const activeSales = state.transactions.filter(t => !t.removedFromLedger);
@@ -1773,21 +1810,21 @@ function render(pushCloud = true) {
     body.innerHTML = activeSales.map(tx => {
       const c = findCatch(tx.catchId);
       return `
-        <tr onclick="showReceipt('${tx.receiptNo}')">
-          <td><b>${tx.receiptNo}</b></td>
-          <td><b>${tx.encodedBy || "Employee"}</b></td>
-          <td>${tx.owner}</td>
-          <td>${tx.fish}</td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'buyer',this.innerText)"><b>${tx.buyer}</b></td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'boxes',this.innerText)">${tx.boxes}</td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'price',this.innerText)">${money(tx.price)}</td>
+        <tr onclick="showReceipt('${escJs(tx.receiptNo)}')">
+          <td><b>${escHtml(tx.receiptNo)}</b></td>
+          <td><b>${escHtml(tx.encodedBy || "Employee")}</b></td>
+          <td>${escHtml(tx.owner)}</td>
+          <td>${escHtml(tx.fish)}</td>
+          <td contenteditable="true" onblur="editSale(${Number(tx.id)},'buyer',this.innerText)"><b>${escHtml(tx.buyer)}</b></td>
+          <td contenteditable="true" onblur="editSale(${Number(tx.id)},'boxes',this.innerText)">${escHtml(tx.boxes)}</td>
+          <td contenteditable="true" onblur="editSale(${Number(tx.id)},'price',this.innerText)">${money(tx.price)}</td>
           <td>${money(tx.total)}</td>
-          <td contenteditable="true" onblur="editSale(${tx.id},'paid',this.innerText)">${money(tx.paid)}</td>
+          <td contenteditable="true" onblur="editSale(${Number(tx.id)},'paid',this.innerText)">${money(tx.paid)}</td>
           <td>${money(tx.balance)}</td>
           <td>${money(tx.commission)}</td>
           <td>${money(tx.ownerNet)}</td>
-          <td contenteditable="true" onblur="editStock(${tx.catchId},this.innerText)">${c ? c.boxesLeft : 0}</td>
-          <td><button type="button" class="btn-del" onclick="event.stopPropagation();removeFromLedger(${tx.id})">×</button></td>
+          <td contenteditable="true" onblur="editStock(${Number(tx.catchId)},this.innerText)">${c ? escHtml(c.boxesLeft) : 0}</td>
+          <td><button type="button" class="btn-del" onclick="event.stopPropagation();removeFromLedger(${Number(tx.id)})">×</button></td>
         </tr>
       `;
     }).join("");
@@ -1800,7 +1837,7 @@ function render(pushCloud = true) {
 }
 
 document.addEventListener("keydown", e => {
-  if (e.key === "Enter" && document.activeElement.isContentEditable) {
+  if (e.key === "Enter" && document.activeElement && document.activeElement.isContentEditable) {
     e.preventDefault();
     document.activeElement.blur();
   }
